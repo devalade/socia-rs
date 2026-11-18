@@ -57,6 +57,7 @@ Règles UI établies :
 cargo test                # tests du domaine
 cargo check
 cargo run                 # serveur sur 127.0.0.1:8787
+./install.sh --skip-model # réinstalle les prérequis sans retélécharger le GGUF
 cd frontend && pnpm check # typecheck du bundle UI
 ```
 

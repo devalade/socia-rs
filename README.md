@@ -21,17 +21,30 @@ Elasticsearch, aucun fournisseur IA distant, aucune exécution de KQL.
 
 ## Prérequis
 
-- Rust 1.98+ (`cargo`)
-- [llama.cpp](https://github.com/ggml-org/llama.cpp) avec `llama-server` sur le
-  PATH, et un modèle GGUF (par exemple LFM2.5 : `ollama pull` n'est pas
-  nécessaire ici, tout GGUF local convient)
+- macOS ou Linux ; `install.sh` installe le reste : rust (rustup), llama.cpp
+  (brew, ou compilation depuis les sources), le modèle LFM2.5-8B-A1B (5,2 Go,
+  vérifié par SHA256), et compile le serveur.
 
 ## Lancer
+
+### En une commande
+
+```sh
+./install.sh     # idempotent : ne refait que ce qui manque
+./run.sh         # démarre llama-server si besoin, puis SOCIA
+./run.sh stop    # arrête les deux
+```
+
+`install.sh` gère même un résolveur DNS cassé (contournement `dig` +
+`curl --resolve`) et vérifie le modèle par SHA256 avant de le valider.
+Le bundle UI (`static/assets/ui.js`) est committé : Node n'est pas nécessaire.
+
+### Manuellement
 
 1. Démarrer le moteur local (dans un autre terminal) :
 
    ```sh
-   llama-server -m ~/Models/LFM2.5-8B-A1B-Q4_K_M.gguf --port 8181 -c 16384
+   llama-server -m ~/Models/LFM2.5-8B-A1B-Q4_K_M.gguf --port 8181 -c 16384 -np 1
    ```
 
    > Modèle : n'importe quel GGUF local convient ; LFM2.5 fonctionne avec
@@ -44,7 +57,7 @@ Elasticsearch, aucun fournisseur IA distant, aucune exécution de KQL.
 2. Démarrer SOCIA :
 
    ```sh
-   cargo run
+   cargo run --release
    # http://127.0.0.1:8787
    ```
 

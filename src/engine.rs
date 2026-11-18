@@ -92,7 +92,10 @@ pub async fn run_analysis(
             &system,
             &user,
             analysis::analysis_json_schema(),
-            8_192,
+            // The full analysis (timeline, hypotheses, 8-24 KQL axes in French)
+            // legitimately needs more than 8k tokens: a cap too low cuts the
+            // JSON mid-list. 12k fits the 16k slot context with the prompt.
+            12_288,
         )
         .await;
 

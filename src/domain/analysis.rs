@@ -308,8 +308,18 @@ pub fn extract_json_object(text: &str) -> &str {
 /// response for traceability; only the normalized version is trusted for display.
 pub fn parse_analysis(raw: &str) -> Result<Analysis, String> {
     let json_text = extract_json_object(raw);
-    let value: Value = serde_json::from_str(json_text)
-        .map_err(|error| format!("La réponse du modèle n'est pas un JSON valide ({error})."))?;
+    let value: Value = match serde_json::from_str(json_text) {
+        Ok(value) => value,
+        Err(error) => {
+            let mut message = format!("La réponse du modèle n'est pas un JSON valide ({error}).");
+            // A cut-off list is the signature of the model hitting its token
+            // limit mid-answer; say so explicitly instead of a bare EOF.
+            if error.to_string().contains("EOF") {
+                message.push_str(" La réponse a probablement été tronquée par la limite de jetons.");
+            }
+            return Err(message);
+        }
+    };
     let analysis: Analysis = serde_json::from_value(value).map_err(|error| {
         format!("La réponse du modèle ne respecte pas le schéma attendu ({error}).")
     })?;

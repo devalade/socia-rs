@@ -4,7 +4,7 @@
 
 use std::{sync::Arc, time::Duration};
 
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use url::Url;
 
 pub struct ChatOutput {
@@ -32,23 +32,30 @@ impl LlamaClient {
     }
 
     fn url(&self, path: &str) -> Url {
-        self.base.join(path).unwrap_or_else(|_| self.base.as_ref().clone())
+        self.base
+            .join(path)
+            .unwrap_or_else(|_| self.base.as_ref().clone())
     }
 
     /// The loaded model's own name (GGUF basename), so reports show what really
-    /// analyzed the alert instead of a generic label.
+    /// analyzed the alert instead of a generic label. Cosmetic: on any failure
+    /// we fall back to the configured label, but we log why for diagnosis.
     pub async fn model_name(&self) -> Option<String> {
-        let response = self
-            .http
-            .get(self.url("v1/models"))
-            .send()
-            .await
-            .ok()?;
-        let payload: Value = response.json().await.ok()?;
-        let id = payload["data"][0]["id"].as_str()?;
-        let basename = id.rsplit('/').next().unwrap_or(id);
-        let stripped = basename.strip_suffix(".gguf").unwrap_or(basename);
-        Some(stripped.to_string())
+        let found = async {
+            let response = self.http.get(self.url("v1/models")).send().await.ok()?;
+            let payload: Value = response.json().await.ok()?;
+            let id = payload["data"][0]["id"].as_str()?;
+            let basename = id.rsplit('/').next().unwrap_or(id);
+            let stripped = basename.strip_suffix(".gguf").unwrap_or(basename);
+            Some(stripped.to_string())
+        }
+        .await;
+        if found.is_none() {
+            tracing::debug!(
+                "nom du modèle indisponible via /v1/models : étiquette configurée utilisée"
+            );
+        }
+        found
     }
 
     /// 200 means ready, 503 means the model is still loading. Anything else is
@@ -63,7 +70,9 @@ impl LlamaClient {
             .map_err(|error| format!("llama-server injoignable sur {url} : {error}"))?;
         match response.status().as_u16() {
             200 => Ok(()),
-            503 => Err("llama-server charge encore le modèle, réessayez dans un instant.".to_string()),
+            503 => {
+                Err("llama-server charge encore le modèle, réessayez dans un instant.".to_string())
+            }
             code => Err(format!(
                 "llama-server a répondu {code} sur {url} : ce port ne semble pas être un llama-server."
             )),
@@ -110,8 +119,22 @@ impl LlamaClient {
                 "llama-server a répondu {status} sur {url}. {detail}"
             ));
         }
-        let payload: Value = serde_json::from_str(&body_text)
-            .map_err(|error| format!("La réponse de llama-server n'est pas un JSON valide ({error})"))?;
+        let payload: Value = serde_json::from_str(&body_text).map_err(|error| {
+            format!("La réponse de llama-server n'est pas un JSON valide ({error})")
+        })?;
+        // Some OpenAI-compatible servers report failures in a 200 body instead
+        // of a status code: surface the embedded reason, don't lose it behind
+        // "aucun contenu".
+        if !payload["error"].is_null() {
+            let reason = payload["error"]["message"]
+                .as_str()
+                .or_else(|| payload["error"].as_str())
+                .unwrap_or("erreur renvoyée dans le corps de la réponse");
+            let short: String = reason.chars().take(300).collect();
+            return Err(format!(
+                "llama-server a répondu 200 avec une erreur : {short}"
+            ));
+        }
         let content = payload["choices"][0]["message"]["content"]
             .as_str()
             .ok_or_else(|| "llama-server n'a renvoyé aucun contenu.".to_string())?
@@ -144,8 +167,15 @@ mod tests {
 
     #[test]
     fn joins_paths_against_base() {
-        let client = LlamaClient::new(Url::parse("http://127.0.0.1:8080/").unwrap(), Duration::from_secs(1)).unwrap();
-        assert_eq!(client.url("health").as_str(), "http://127.0.0.1:8080/health");
+        let client = LlamaClient::new(
+            Url::parse("http://127.0.0.1:8080/").unwrap(),
+            Duration::from_secs(1),
+        )
+        .unwrap();
+        assert_eq!(
+            client.url("health").as_str(),
+            "http://127.0.0.1:8080/health"
+        );
         assert_eq!(
             client.url("v1/chat/completions").as_str(),
             "http://127.0.0.1:8080/v1/chat/completions"

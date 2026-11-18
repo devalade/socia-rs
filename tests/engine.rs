@@ -13,7 +13,18 @@ use std::{path::PathBuf, sync::Arc, time::Duration};
 
 /// A minimal llama-server double: /health plus /v1/chat/completions answering
 /// with the canned analysis. Enough to exercise the real engine end to end.
-async fn spawn_llama_mock(content: &'static str, fail: bool) -> u16 {
+#[derive(Clone, Copy)]
+enum MockMode {
+    /// A normal chat completion with the canned content.
+    Content,
+    /// HTTP 500 with an error JSON body.
+    Http500,
+    /// HTTP 200 whose body carries an OpenAI-style error object: a trap for
+    /// clients that only look at choices[0].
+    Error200,
+}
+
+async fn spawn_llama_mock(content: &'static str, mode: MockMode) -> u16 {
     let app = Router::new().route(
         "/health",
         get(|| async { Json(serde_json::json!({ "status": "ok" })) }),
@@ -21,17 +32,24 @@ async fn spawn_llama_mock(content: &'static str, fail: bool) -> u16 {
     let app = app.route(
         "/v1/chat/completions",
         post(move || async move {
-            if fail {
-                return (
+            let (status, body) = match mode {
+                MockMode::Http500 => (
                     axum::http::StatusCode::INTERNAL_SERVER_ERROR,
-                    Json(serde_json::json!({ "error": { "message": "boom" } })),
-                );
-            }
-            let choices = serde_json::json!({
-                "choices": [{ "message": { "role": "assistant", "content": content } }],
-                "usage": { "prompt_tokens": 10, "completion_tokens": 20 }
-            });
-            (axum::http::StatusCode::OK, Json(choices))
+                    serde_json::json!({ "error": { "message": "boom" } }),
+                ),
+                MockMode::Error200 => (
+                    axum::http::StatusCode::OK,
+                    serde_json::json!({ "error": { "message": "contexte dépassé" } }),
+                ),
+                MockMode::Content => (
+                    axum::http::StatusCode::OK,
+                    serde_json::json!({
+                        "choices": [{ "message": { "role": "assistant", "content": content } }],
+                        "usage": { "prompt_tokens": 10, "completion_tokens": 20 }
+                    }),
+                ),
+            };
+            (status, Json(body))
         }),
     );
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -94,7 +112,7 @@ async fn run_engine(db_path: PathBuf, port: u16, investigation_id: &str) {
 async fn engine_completes_and_persists_a_valid_analysis() {
     let (dir, db) = temp_db();
     let row = investigation(&db);
-    let port = spawn_llama_mock(ANALYSIS_RESPONSE, false).await;
+    let port = spawn_llama_mock(ANALYSIS_RESPONSE, MockMode::Content).await;
 
     run_engine(db_path_of(&dir), port, &row.id).await;
 
@@ -136,7 +154,7 @@ async fn engine_completes_and_persists_a_valid_analysis() {
 async fn engine_failure_restores_the_previous_status_and_logs_it() {
     let (dir, db) = temp_db();
     let row = investigation(&db);
-    let port = spawn_llama_mock("", true).await;
+    let port = spawn_llama_mock("", MockMode::Http500).await;
 
     run_engine(db_path_of(&dir), port, &row.id).await;
 
@@ -149,6 +167,29 @@ async fn engine_failure_restores_the_previous_status_and_logs_it() {
     assert!(run.error.unwrap().contains("500"));
     let audit = repo::load_audit(&conn, &row.id, 10);
     assert!(audit.iter().any(|entry| entry.action == "analysis.failed"));
+
+    drop(conn);
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+#[tokio::test]
+async fn engine_surfaces_an_error_embedded_in_a_200_response() {
+    let (dir, db) = temp_db();
+    let row = investigation(&db);
+    let port = spawn_llama_mock("", MockMode::Error200).await;
+
+    run_engine(db_path_of(&dir), port, &row.id).await;
+
+    let conn = db.lock();
+    let run = repo::last_run(&conn, &row.id).unwrap();
+    assert_eq!(run.status, "failed");
+    // The embedded reason must be surfaced, not lost behind "aucun contenu".
+    let error = run.error.unwrap();
+    assert!(error.contains("200 avec une erreur"), "message : {error}");
+    assert!(error.contains("contexte dépassé"), "message : {error}");
+    // The case fell back to draft, not stuck in analyzing.
+    let updated = repo::find_investigation(&conn, &row.id).unwrap();
+    assert_eq!(updated.status, "draft");
 
     drop(conn);
     std::fs::remove_dir_all(&dir).ok();

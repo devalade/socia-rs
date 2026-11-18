@@ -1,0 +1,132 @@
+//! llama-server client. llama.cpp exposes an OpenAI-compatible API plus /health.
+//! Generation is constrained with the analysis JSON Schema; parsing stays lenient
+//! anyway because constrained output is best-effort.
+
+use std::{sync::Arc, time::Duration};
+
+use serde_json::{json, Value};
+use url::Url;
+
+pub struct ChatOutput {
+    pub content: String,
+    pub input_tokens: Option<i64>,
+    pub output_tokens: Option<i64>,
+}
+
+#[derive(Clone)]
+pub struct LlamaClient {
+    http: reqwest::Client,
+    base: Arc<Url>,
+}
+
+impl LlamaClient {
+    pub fn new(base: Url, timeout: Duration) -> Result<LlamaClient, String> {
+        let http = reqwest::Client::builder()
+            .timeout(timeout)
+            .build()
+            .map_err(|error| format!("Impossible de créer le client HTTP : {error}"))?;
+        Ok(LlamaClient {
+            http,
+            base: Arc::new(base),
+        })
+    }
+
+    fn url(&self, path: &str) -> Url {
+        self.base.join(path).unwrap_or_else(|_| self.base.as_ref().clone())
+    }
+
+    /// 200 means ready, 503 means the model is still loading.
+    pub async fn health(&self) -> Result<(), String> {
+        let response = self
+            .http
+            .get(self.url("health"))
+            .send()
+            .await
+            .map_err(|error| format!("llama-server injoignable : {error}"))?;
+        match response.status().as_u16() {
+            200 => Ok(()),
+            503 => Err("llama-server charge encore le modèle.".to_string()),
+            code => Err(format!("llama-server a répondu avec le code {code}.")),
+        }
+    }
+
+    pub async fn chat_json(
+        &self,
+        model: &str,
+        system: &str,
+        user: &str,
+        schema: Value,
+        max_tokens: u32,
+    ) -> Result<ChatOutput, String> {
+        let body = json!({
+            "model": model,
+            "messages": [
+                { "role": "system", "content": system },
+                { "role": "user", "content": user }
+            ],
+            "temperature": 0.2,
+            "stream": false,
+            "max_tokens": max_tokens,
+            "response_format": { "type": "json_schema", "schema": schema }
+        });
+        let response = self
+            .http
+            .post(self.url("v1/chat/completions"))
+            .json(&body)
+            .send()
+            .await
+            .map_err(|error| format!("Appel à llama-server échoué : {error}"))?;
+        let status = response.status();
+        let payload: Value = response
+            .json()
+            .await
+            .map_err(|error| format!("Réponse illisible de llama-server ({status}, {error})"))?;
+        if !status.is_success() {
+            let message = payload["error"]["message"]
+                .as_str()
+                .unwrap_or("erreur inconnue")
+                .chars()
+                .take(300)
+                .collect::<String>();
+            return Err(format!("llama-server a répondu {status} : {message}"));
+        }
+        let content = payload["choices"][0]["message"]["content"]
+            .as_str()
+            .ok_or_else(|| "llama-server n'a renvoyé aucun contenu.".to_string())?
+            .to_string();
+        if content.trim().is_empty() {
+            return Err("llama-server a renvoyé un contenu vide.".to_string());
+        }
+        Ok(ChatOutput {
+            content,
+            input_tokens: payload["usage"]["prompt_tokens"].as_i64(),
+            output_tokens: payload["usage"]["completion_tokens"].as_i64(),
+        })
+    }
+}
+
+impl ChatOutput {
+    /// Informatif seulement : suivi de charge du modèle local.
+    pub fn log_usage(&self) {
+        tracing::debug!(
+            input_tokens = ?self.input_tokens,
+            output_tokens = ?self.output_tokens,
+            "llama-server usage"
+        );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn joins_paths_against_base() {
+        let client = LlamaClient::new(Url::parse("http://127.0.0.1:8080/").unwrap(), Duration::from_secs(1)).unwrap();
+        assert_eq!(client.url("health").as_str(), "http://127.0.0.1:8080/health");
+        assert_eq!(
+            client.url("v1/chat/completions").as_str(),
+            "http://127.0.0.1:8080/v1/chat/completions"
+        );
+    }
+}

@@ -1,0 +1,20 @@
+[package]
+name = "socia-rs"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+askama = { version = "0.16.1", default-features = false, features = ["alloc", "config", "derive", "std"] }
+axum = { version = "0.8.9", default-features = false, features = ["form", "http1", "json", "query", "tokio"] }
+rand = { version = "0.10.4", default-features = false, features = ["thread_rng"] }
+regex = "1.13.2"
+reqwest = { version = "0.13.5", default-features = false, features = ["json"] }
+rusqlite = { version = "0.43.0", default-features = false, features = ["bundled"] }
+serde = { version = "1.0.229", default-features = false, features = ["derive"] }
+serde_json = { version = "1.0.154", default-features = false }
+time = { version = "0.3.55", default-features = false, features = ["formatting"] }
+tokio = { version = "1.54.1", default-features = false, features = ["full"] }
+tower-http = { version = "0.7.1", default-features = false, features = ["fs", "trace"] }
+tracing = { version = "0.1.44", default-features = false }
+tracing-subscriber = { version = "0.3.23", default-features = false, features = ["env-filter", "fmt"] }
+url = { version = "2.5.8", default-features = false }

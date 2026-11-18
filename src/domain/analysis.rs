@@ -381,6 +381,7 @@ pub fn analysis_json_schema() -> Value {
             "missingInformation": { "type": "array", "maxItems": MAX_LIST_ITEMS, "items": { "type": "string", "maxLength": MAX_LIST_ITEM } },
             "investigationAxes": {
                 "type": "array",
+                "minItems": 8,
                 "maxItems": MAX_AXES,
                 "items": {
                     "type": "object",

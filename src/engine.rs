@@ -29,6 +29,9 @@ pub async fn run_analysis(
     kind: String,
 ) {
     let started = Instant::now();
+    // Prefer the model's own name over the configured label; a report should say
+    // what really read the alert.
+    let model_label = llama.model_name().await.unwrap_or_else(|| cfg.model_label.clone());
     let conn = match rusqlite::Connection::open(&db_path) {
         Ok(conn) => conn,
         Err(error) => {
@@ -99,7 +102,7 @@ pub async fn run_analysis(
     match outcome {
         Ok(chat) => match analysis::parse_analysis(&chat.content) {
             Ok(parsed) => {
-                persist_success(&conn, &investigation_id, &run_id, &kind, &chat.content, parsed, &cfg.model_label, started);
+                persist_success(&conn, &investigation_id, &run_id, &kind, &chat.content, parsed, &model_label, started);
             }
             Err(error) => {
                 persist_failure(&conn, &investigation_id, &run_id, &chat.content, &error, &kind);
@@ -131,6 +134,11 @@ fn persist_success(
         tracing::error!(%error, "analysis: cannot complete run row");
         return;
     }
+    // The run row was created with the configured label; record what really ran.
+    let _ = conn.execute(
+        "UPDATE analysis_runs SET model_label = ?1 WHERE id = ?2",
+        rusqlite::params![model_label, run_id],
+    );
     let mut failure = None;
     if let Err(error) = repo::insert_hypotheses(conn, investigation_id, run_id, &parsed) {
         failure = Some(format!("hypotheses : {error}"));

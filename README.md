@@ -31,9 +31,12 @@ Elasticsearch, aucun fournisseur IA distant, aucune exécution de KQL.
 1. Démarrer le moteur local (dans un autre terminal) :
 
    ```sh
-   llama-server -m /chemin/vers/modele.gguf -c 16384 --port 8181
+   llama-server -m ~/Models/LFM2.5-8B-A1B-Q4_K_M.gguf --port 8181 -c 16384
    ```
 
+   > Modèle : n'importe quel GGUF local convient ; LFM2.5 fonctionne avec
+   > llama.cpp ≥ 1.0.0. SOCIA lit le nom du modèle chargé via `/v1/models` et le
+   > reporte dans l'UI et les rapports.
    > Port : sur cette machine, **8080 est déjà pris par Glance** ; le défaut de
    > SOCIA est `8181`. Tout autre port libre convient via
    > `SOCIARS_LLAMA_URL=http://127.0.0.1:<port>`.

@@ -35,6 +35,22 @@ impl LlamaClient {
         self.base.join(path).unwrap_or_else(|_| self.base.as_ref().clone())
     }
 
+    /// The loaded model's own name (GGUF basename), so reports show what really
+    /// analyzed the alert instead of a generic label.
+    pub async fn model_name(&self) -> Option<String> {
+        let response = self
+            .http
+            .get(self.url("v1/models"))
+            .send()
+            .await
+            .ok()?;
+        let payload: Value = response.json().await.ok()?;
+        let id = payload["data"][0]["id"].as_str()?;
+        let basename = id.rsplit('/').next().unwrap_or(id);
+        let stripped = basename.strip_suffix(".gguf").unwrap_or(basename);
+        Some(stripped.to_string())
+    }
+
     /// 200 means ready, 503 means the model is still loading. Anything else is
     /// very likely not a llama-server on that port at all.
     pub async fn health(&self) -> Result<(), String> {

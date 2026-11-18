@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% block title %}Cas · SOCIA{% endblock %}
+{% block content %}
+<div class="page-head">
+  <h1>Investigations</h1>
+  <p class="muted">Triage et investigation des alertes Elastic Security et Security Onion, avec un modèle local.</p>
+</div>
+
+<div class="statline">
+  <span><strong>{{ stats.draft }}</strong> brouillon{% if stats.draft > 1 %}s{% endif %}</span>
+  <span><strong>{{ stats.in_progress }}</strong> en investigation</span>
+  <span><strong>{{ stats.concluded }}</strong> clôturée{% if stats.concluded > 1 %}s{% endif %}</span>
+  <span><strong>{{ stats.archived }}</strong> archivée{% if stats.archived > 1 %}s{% endif %}</span>
+</div>
+
+{% if cases.is_empty() %}
+<div class="empty-state">
+  <h2>Aucune investigation</h2>
+  <p>Collez le JSON d'une alerte Elastic pour ouvrir une investigation. SOCIA ne se connecte jamais à votre SIEM : vous exécutez les recherches et vous importez les résultats.</p>
+  <p><a class="btn btn-primary" href="/cases/new">Ouvrir une investigation</a></p>
+</div>
+{% else %}
+<div class="card table-card">
+  <table class="case-table">
+    <thead>
+      <tr>
+        <th>Investigation</th>
+        <th>Sévérité</th>
+        <th>Statut</th>
+        <th>Verdict</th>
+        <th>Requêtes</th>
+        <th>Mise à jour</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for case in cases %}
+      <tr>
+        <td><a class="case-link" href="/cases/{{ case.id }}">{{ case.title }}</a></td>
+        <td><span class="chip {{ case.severity_class }}">{{ case.severity_label }}</span></td>
+        <td><span class="chip {{ case.status_class }}">{{ case.status_label }}</span></td>
+        <td>{% if let Some(verdict) = case.verdict_label %}<span class="strong">{{ verdict }}</span>{% else %}<span class="muted">—</span>{% endif %}</td>
+        <td><span class="mono">{{ case.executed_count }} exécutée(s) · {{ case.proposed_count }} à exécuter</span></td>
+        <td><span class="mono muted">{{ case.updated_at }}</span></td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endif %}
+{% endblock %}

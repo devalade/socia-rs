@@ -9,3 +9,5 @@ pub mod domain;
 pub mod engine;
 pub mod ids;
 pub mod repo;
+pub mod routes;
+pub mod views;

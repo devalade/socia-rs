@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% block title %}Nouvelle investigation · SOCIA{% endblock %}
+{% block content %}
+<div class="page-head">
+  <h1>Nouvelle investigation</h1>
+  <p class="muted">Collez le JSON de l'alerte tel qu'exporté depuis Elastic Security ou Security Onion. Le document original est conservé tel quel et traité comme une donnée non fiable.</p>
+</div>
+
+{% if let Some(error) = error %}
+<div class="banner banner-danger" role="alert">{{ error }}</div>
+{% endif %}
+
+<form class="card form-card" method="post" action="/cases/new" data-role="create-case">
+  <label class="field-label" for="alert_json">JSON de l'alerte (obligatoire, 1,5 Mo maximum)</label>
+  <textarea id="alert_json" class="mono textarea-xl" name="alert_json" rows="14" placeholder='{"_index": "logs-*", "_source": { "rule": { "name": "..." } }}' required></textarea>
+  <p data-role="form-error" class="form-error" role="alert"></p>
+
+  <label class="field-label" for="rule_definition">Définition de la règle (optionnel)</label>
+  <textarea id="rule_definition" class="mono" name="rule_definition" rows="4" placeholder="KQL/EQL de la règle, description, seuils, exceptions connues…"></textarea>
+
+  <label class="field-label" for="observations">Observations (optionnel)</label>
+  <textarea id="observations" name="observations" rows="4" placeholder="Ce que vous savez déjà de l'hôte, de l'utilisateur, du contexte…"></textarea>
+
+  <label class="field-label" for="prior_searches">Recherches déjà effectuées (optionnel)</label>
+  <textarea id="prior_searches" name="prior_searches" rows="4" placeholder="Requêtes KQL déjà exécutées et ce qu'elles ont donné…"></textarea>
+
+  <div class="form-actions">
+    <button class="btn btn-primary" type="submit">Créer l'investigation</button>
+    <a class="btn" href="/">Annuler</a>
+  </div>
+</form>
+{% endblock %}

@@ -1,0 +1,337 @@
+{% extends "base.html" %}
+{% block title %}{{ case.title }} · SOCIA{% endblock %}
+{% block head %}
+{% if case.is_analyzing %}
+<meta http-equiv="refresh" content="8">
+{% endif %}
+{% endblock %}
+{% block content %}
+<div class="case-shell" data-role="case" data-id="{{ case.id }}">
+
+  <section class="case-main">
+    <div class="case-head">
+      <div>
+        <h1 class="case-title">{{ case.title }}</h1>
+        <div class="chip-row">
+          <span class="chip {{ case.severity_class }}">Sévérité : {{ case.severity_label }}</span>
+          <span class="chip {{ case.status_class }}">{{ case.status_label }}</span>
+          <span class="chip chip-neutral mono">{{ case.id }}</span>
+          {% if case.suspicious_count > 0 %}
+          <span class="chip chip-warning" title="Détection informative : le contenu reste analysé, jamais obéi">{{ case.suspicious_count }} formulation(s) suspecte(s) dans les données</span>
+          {% endif %}
+        </div>
+      </div>
+      <div class="case-head-actions">
+        {% if case.can_analyze %}
+        <form method="post" action="/cases/{{ case.id }}/analyze" data-role="analyze" data-investigation="{{ case.id }}">
+          <button class="btn btn-primary" type="submit">{% if case.analysis.is_some() %}Réanalyser avec les résultats{% else %}Analyse initiale{% endif %}</button>
+        </form>
+        {% endif %}
+        {% if case.is_concluded %}
+        <a class="btn" href="/cases/{{ case.id }}/report">Voir le rapport</a>
+        {% endif %}
+      </div>
+    </div>
+
+    {% if case.is_analyzing %}
+    <div class="banner banner-info" data-role="analyzing" role="status">
+      <strong>Analyse en cours.</strong> Le modèle local travaille sur l'alerte et les résultats importés. Cette page se rafraîchit automatiquement.
+    </div>
+    {% endif %}
+    <div class="banner banner-info" data-role="analyze-banner" hidden role="status">
+      <strong>Analyse lancée.</strong> Le modèle local travaille ; la page se rafraîchira à la fin.
+    </div>
+
+    {% if let Some(flash) = case.error_flash %}
+    <div class="banner banner-danger" role="alert">{{ flash }}</div>
+    {% endif %}
+
+    {% if case.last_run_failed %}
+    <div class="banner banner-danger" role="alert">
+      <strong>Dernière analyse échouée.</strong>
+      {% if let Some(error) = case.last_run_error %}{{ error }}{% endif %}
+      Vérifiez que <span class="mono">llama-server</span> est lancé puis relancez l'analyse.
+    </div>
+    {% endif %}
+
+    {% if case.is_draft && case.analysis.is_none() %}
+    <div class="banner banner-muted">
+      <strong>Brouillon.</strong> Lancez l'analyse initiale : le modèle local lira l'alerte, séparera les faits, déductions, hypothèses et manques, et proposera toutes les requêtes KQL utiles en une passe.
+    </div>
+    {% endif %}
+
+    <ui-tabs default-value="synthese" class="run-tabs">
+      <ui-tabs-list aria-label="Sections de l'investigation" class="run-tabs-list">
+        <ui-tabs-tab value="synthese"><button type="button">Synthèse</button></ui-tabs-tab>
+        <ui-tabs-tab value="chronologie"><button type="button">Chronologie</button></ui-tabs-tab>
+        <ui-tabs-tab value="hypotheses"><button type="button">Hypothèses</button></ui-tabs-tab>
+        <ui-tabs-tab value="requetes"><button type="button">Requêtes</button></ui-tabs-tab>
+        <ui-tabs-tab value="journal"><button type="button">Journal</button></ui-tabs-tab>
+      </ui-tabs-list>
+
+      <ui-tabs-panel value="synthese">
+        {% if let Some(analysis) = case.analysis %}
+        <div class="card stack">
+          <h2>Synthèse</h2>
+          <p>{{ analysis.summary }}</p>
+          {% if !analysis.rule_explanation.is_empty() %}
+          <h3>Lecture de la règle</h3>
+          <p>{{ analysis.rule_explanation }}</p>
+          {% endif %}
+          {% if !analysis.triggering_event.is_empty() %}
+          <h3>Événement déclencheur</h3>
+          <p>{{ analysis.triggering_event }}</p>
+          {% endif %}
+          {% if !analysis.context_reconstruction.is_empty() %}
+          <h3>Contexte et limites</h3>
+          <p>{{ analysis.context_reconstruction }}</p>
+          {% endif %}
+        </div>
+        <div class="cols-2">
+          <div class="card stack">
+            <h2>Faits observés</h2>
+            <ul class="bullet-list">
+              {% for fact in analysis.facts %}<li>{{ fact }}</li>{% endfor %}
+              {% if analysis.facts.is_empty() %}<li class="muted">Aucun fait explicitement extrait.</li>{% endif %}
+            </ul>
+            <h3>Déductions</h3>
+            <ul class="bullet-list">
+              {% for deduction in analysis.deductions %}<li>{{ deduction }}</li>{% endfor %}
+              {% if analysis.deductions.is_empty() %}<li class="muted">Aucune déduction formulée.</li>{% endif %}
+            </ul>
+          </div>
+          <div class="card stack">
+            <h2>Informations manquantes</h2>
+            <ul class="bullet-list">
+              {% for missing in analysis.missing_information %}<li>{{ missing }}</li>{% endfor %}
+              {% if analysis.missing_information.is_empty() %}<li class="muted">Aucune information manquante identifiée.</li>{% endif %}
+            </ul>
+            <h3>Appréciation provisoire du modèle</h3>
+            <p><span class="chip chip-accent">{{ analysis.provisional_verdict_label }}</span> <span class="muted">confiance {{ analysis.provisional_confidence }}% · jamais une conclusion définitive. Le verdict appartient à l'analyste.</span></p>
+            {% if !analysis.provisional_rationale.is_empty() %}
+            <p class="muted">{{ analysis.provisional_rationale }}</p>
+            {% endif %}
+          </div>
+        </div>
+        {% else %}
+        <div class="card empty-state">
+          <h2>Aucune analyse pour l'instant</h2>
+          <p>Lancez l'analyse initiale pour obtenir la séparation faits / déductions / hypothèses / manques et toutes les requêtes KQL utiles en une passe.</p>
+        </div>
+        {% endif %}
+      </ui-tabs-panel>
+
+      <ui-tabs-panel value="chronologie" hidden>
+        {% if case.timeline.is_empty() %}
+        <div class="card empty-state"><h2>Chronologie vide</h2><p>La chronologie est reconstruite à partir de la dernière analyse.</p></div>
+        {% else %}
+        <div class="card table-card">
+          <table>
+            <thead><tr><th>Horodatage</th><th>Événement</th><th>Source</th><th>Nature</th></tr></thead>
+            <tbody>
+              {% for event in case.timeline %}
+              <tr>
+                <td class="mono">{{ event.timestamp }}</td>
+                <td>{{ event.event }}</td>
+                <td>{{ event.source }}</td>
+                <td><span class="chip chip-neutral">{{ event.certainty_label }}</span></td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        {% endif %}
+      </ui-tabs-panel>
+
+      <ui-tabs-panel value="hypotheses" hidden>
+        {% if case.hypotheses.is_empty() %}
+        <div class="card empty-state"><h2>Aucune hypothèse versionnée</h2><p>Les hypothèses sont créées par l'analyse puis versionnées à chaque réanalyse.</p></div>
+        {% else %}
+        {% for hypothesis in case.hypotheses %}
+        <div class="card hypothesis-card">
+          <div class="hypothesis-head">
+            <strong>{{ hypothesis.statement }}</strong>
+            <span class="chip chip-neutral">{{ hypothesis.status_label }} · {{ hypothesis.confidence_or_zero }}%</span>
+          </div>
+          {% if !hypothesis.rationale.is_empty() %}<p class="muted">{{ hypothesis.rationale }}</p>{% endif %}
+          {% if !hypothesis.evidence.is_empty() %}<p class="muted">Preuves : {{ hypothesis.evidence }}</p>{% endif %}
+          {% if case.is_in_progress %}
+          <form class="inline-form" method="post" action="/hypotheses/{{ hypothesis.id }}/status">
+            <label class="muted" for="hyp-status-{{ hypothesis.id }}">Statut analyste</label>
+            <select id="hyp-status-{{ hypothesis.id }}" name="status">
+              {% for pair in hypothesis.status_options %}
+              <option value="{{ pair.0 }}" {% if pair.1 %}selected{% endif %}>{{ pair.0 }}</option>
+              {% endfor %}
+            </select>
+            <button class="btn btn-small" type="submit">Mettre à jour</button>
+          </form>
+          {% endif %}
+        </div>
+        {% endfor %}
+        {% endif %}
+      </ui-tabs-panel>
+
+      <ui-tabs-panel value="requetes" hidden>
+        <p class="muted">Requêtes KQL en lecture seule, à copier dans votre SIEM. SOCIA ne les exécute jamais. Un résultat vide ne prouve pas l'absence d'activité.</p>
+        {% if case.queries.is_empty() %}
+        <div class="card empty-state"><h2>Aucune requête proposée</h2><p>Lancez l'analyse pour obtenir les axes d'investigation en une passe.</p></div>
+        {% endif %}
+        {% for query in case.queries %}
+        <div class="card query-card">
+          <div class="query-head">
+            <strong>{{ query.question }}</strong>
+            <span class="chip {{ query.status_class }}">{{ query.status_label }}</span>
+          </div>
+          {% if !query.rationale.is_empty() %}<p class="muted">{{ query.rationale }}</p>{% endif %}
+          <p class="muted">Index : <span class="mono">{{ query.target_index }}</span> · Période : {{ query.time_range }} · Priorité : {{ query.priority_label }}</p>
+          <pre class="kql mono" data-kql-for="{{ query.id }}">{{ query.kql }}</pre>
+          <div class="query-actions">
+            <button class="btn btn-small" type="button" data-role="copy-kql" data-target="{{ query.id }}">Copier la requête</button>
+            {% if query.status == "proposed" && !case.is_archived %}
+            <ui-dialog>
+              <ui-dialog-trigger><button class="btn btn-small btn-primary">Résultat importé</button></ui-dialog-trigger>
+              <ui-dialog-backdrop hidden></ui-dialog-backdrop>
+              <ui-dialog-content class="dialog-box" hidden>
+                <div class="dialog-head">
+                  <ui-dialog-title>Importer le résultat</ui-dialog-title>
+                  <ui-dialog-description class="muted">Collez la sortie JSON de votre SIEM (900 Ko maximum). Elle est traitée comme une donnée non fiable.</ui-dialog-description>
+                </div>
+                <form class="stack" method="post" action="/queries/{{ query.id }}/import" data-role="import-result">
+                  <textarea class="mono textarea-xl" name="result_json" rows="10" placeholder='{"took": 12, "hits": { "total": { "value": 3 }, "hits": [] }}' required></textarea>
+                  <p data-role="import-error" class="form-error" role="alert"></p>
+                  <div class="form-actions">
+                    <button class="btn btn-primary" type="submit">Importer</button>
+                    <ui-dialog-close><button class="btn" type="button">Annuler</button></ui-dialog-close>
+                  </div>
+                </form>
+              </ui-dialog-content>
+            </ui-dialog>
+            <form class="inline-form" method="post" action="/queries/{{ query.id }}/status">
+              <input type="hidden" name="status" value="skipped">
+              <button class="btn btn-small" type="submit">Ignorer</button>
+            </form>
+            {% endif %}
+            {% if query.status == "executed" && !case.is_archived %}
+            <form class="inline-form" method="post" action="/queries/{{ query.id }}/status">
+              <input type="hidden" name="status" value="inconclusive">
+              <button class="btn btn-small" type="submit">Marquer non concluante</button>
+            </form>
+            {% endif %}
+            {% if (query.status == "skipped" || query.status == "inconclusive") && !case.is_archived %}
+            <form class="inline-form" method="post" action="/queries/{{ query.id }}/status">
+              <input type="hidden" name="status" value="proposed">
+              <button class="btn btn-small" type="submit">Remettre à exécuter</button>
+            </form>
+            {% endif %}
+          </div>
+          {% if query.has_result %}
+          <div class="result-box">
+            {% if let Some(summary) = query.result_summary %}
+            <p><strong>Résumé déterministe</strong> — {{ summary }}</p>
+            {% endif %}
+            <p class="muted mono">{% if let Some(count) = query.result_row_count %}{{ count }} ligne(s) · {% endif %}importée{% if let Some(imported) = query.imported_at %} {{ imported }}{% endif %}</p>
+          </div>
+          {% endif %}
+        </div>
+        {% endfor %}
+      </ui-tabs-panel>
+
+      <ui-tabs-panel value="journal" hidden>
+        <div class="card stack">
+          <h2>Notes de l'analyste</h2>
+          {% for comment in case.comments %}
+          <div class="comment">
+            <p>{{ comment.body }}</p>
+            <p class="muted mono">{{ comment.created_at }}</p>
+          </div>
+          {% endfor %}
+          {% if case.comments.is_empty() %}<p class="muted">Aucun commentaire.</p>{% endif %}
+          {% if !case.is_archived %}
+          <form class="stack" method="post" action="/cases/{{ case.id }}/comment">
+            <textarea name="body" rows="3" placeholder="Note de passation, décision, rappel…" required></textarea>
+            <div><button class="btn" type="submit">Ajouter la note</button></div>
+          </form>
+          {% endif %}
+        </div>
+        <div class="card stack">
+          <h2>Journal d'audit</h2>
+          <p class="muted">Métadonnées uniquement : jamais le contenu d'une alerte ni d'un résultat.</p>
+          <ul class="audit-list mono">
+            {% for entry in case.audit %}
+            <li><span class="muted">{{ entry.created_at }}</span> — {{ entry.action }}{% if !entry.metadata.is_empty() %} <span class="muted">{{ entry.metadata }}</span>{% endif %}</li>
+            {% endfor %}
+            {% if case.audit.is_empty() %}<li class="muted">Aucune action enregistrée.</li>{% endif %}
+          </ul>
+        </div>
+      </ui-tabs-panel>
+    </ui-tabs>
+  </section>
+
+  <aside class="case-rail">
+    <div class="card stack">
+      <h2>Périmètre de l'alerte</h2>
+      <dl class="keyfields">
+        {% for field in case.key_fields %}
+        <div class="keyfield"><dt>{{ field.label }}</dt><dd class="mono">{{ field.value }}</dd></div>
+        {% endfor %}
+      </dl>
+      {% if !case.missing.is_empty() %}
+      <div class="banner banner-warning">
+        <strong>Champs absents</strong>
+        <p>{{ case.missing_joined }}</p>
+      </div>
+      {% endif %}
+      <ui-collapsible class="alert-raw">
+        <ui-collapsible-trigger>
+          <button class="btn btn-small" type="button">Alerte brute ({{ case.alert_size_label }})</button>
+        </ui-collapsible-trigger>
+        <ui-collapsible-panel hidden>
+          <pre class="mono raw-json">{{ case.alert_raw }}</pre>
+        </ui-collapsible-panel>
+      </ui-collapsible>
+    </div>
+
+    <div class="card stack">
+      <h2>Décision</h2>
+      {% if case.is_concluded %}
+      <p>{% if let Some(verdict) = case.verdict_label %}<span class="chip chip-accent">{{ verdict }}</span>{% endif %} <span class="muted">confiance {{ case.confidence_or_zero }}%</span></p>
+      {% if !case.justification.is_empty() %}
+      <p class="muted">{{ case.justification }}</p>
+      {% endif %}
+      <div class="stack-buttons">
+        <a class="btn btn-primary" href="/cases/{{ case.id }}/report">Rapport complet</a>
+        <a class="btn" href="{{ case.id }}/report.md" download>Télécharger en Markdown</a>
+        <form method="post" action="/cases/{{ case.id }}/reopen"><button class="btn" type="submit">Rouvrir l'investigation</button></form>
+        <form method="post" action="/cases/{{ case.id }}/archive"><button class="btn btn-danger" type="submit">Archiver (lecture seule)</button></form>
+      </div>
+      {% else if case.can_close %}
+      <p class="muted">Le verdict final est une décision humaine, justifiée par les preuves importées. Sans résultat importé, seuls « À surveiller » ou la réouverture sont possibles.</p>
+      <form class="stack" method="post" action="/cases/{{ case.id }}/close">
+        <label class="field-label" for="verdict">Verdict</label>
+        <select id="verdict" name="verdict" required>
+          <option value="watch">À surveiller</option>
+          <option value="false_positive">Faux positif</option>
+          <option value="legitimate">Activité légitime</option>
+          <option value="confirmed_incident">Incident confirmé</option>
+        </select>
+        <label class="field-label" for="confidence">Confiance (0 à 100)</label>
+        <input id="confidence" name="confidence" type="number" min="0" max="100" placeholder="70">
+        <label class="field-label" for="justification">Justification humaine (obligatoire)</label>
+        <textarea id="justification" name="justification" rows="4" required></textarea>
+        <button class="btn btn-primary" type="submit">Clôturer et générer le rapport</button>
+      </form>
+      {% else %}
+      <p class="muted">{% if case.is_draft %}Clôture possible après l'analyse initiale.{% else %}Clôture possible quand l'investigation est en cours.{% endif %}</p>
+      {% endif %}
+    </div>
+
+    <div class="card stack">
+      <h2>Traçabilité</h2>
+      <p class="muted">Modèle : <span class="mono">{{ case.model_label }}</span></p>
+      <p class="muted">Requêtes exécutées : <strong>{{ case.executed_count }}</strong> · à exécuter : <strong>{{ case.proposed_count }}</strong></p>
+      <p class="muted mono">Ouverte {{ case.created_at }} · UTC</p>
+      <p class="muted">Aucune commande exécutée par SOCIA. Les résultats vides ne sont jamais une preuve d'absence.</p>
+    </div>
+  </aside>
+</div>
+{% endblock %}

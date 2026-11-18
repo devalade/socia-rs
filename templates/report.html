@@ -1,0 +1,74 @@
+{% extends "base.html" %}
+{% block title %}Rapport · {{ report.title }} · SOCIA{% endblock %}
+{% block content %}
+<div class="page-head report-head no-print">
+  <div>
+    <h1>Rapport d'investigation SOC</h1>
+    <p class="muted"><strong>{{ report.title }}</strong> · <span class="mono">{{ report.case_id }}</span> · généré le {{ generated_at }} (UTC)</p>
+  </div>
+  <div class="case-head-actions">
+    <a class="btn btn-primary" href="{{ report.markdown_href }}" download>Télécharger en Markdown</a>
+    <button class="btn" type="button" data-role="print">Imprimer / PDF</button>
+    <a class="btn" href="/cases/{{ report.case_id }}">Retour à l'investigation</a>
+  </div>
+</div>
+
+<div class="report">
+  <div class="card report-verdict">
+    <h2>Verdict</h2>
+    <p><span class="chip chip-accent">{{ report.verdict_label }}</span>
+    {% if let Some(confidence) = report.confidence %}<span class="muted">confiance : {{ confidence }}%</span>{% endif %}</p>
+  </div>
+
+  <div class="card table-card">
+    <h2>Périmètre de l'alerte</h2>
+    <table>
+      <tbody>
+        {% for pair in report.scope %}
+        <tr><th>{{ pair.0 }}</th><td class="mono">{{ pair.1 }}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    <p class="muted">Modèle : <span class="mono">{{ model_label }}</span> · ouverte le {{ created_at }}{% if let Some(closed) = closed_at %} · clôturée le {{ closed }}{% endif %}</p>
+  </div>
+
+  {% for section in report.sections %}
+  <div class="card">
+    <h2>{{ section.heading }}</h2>
+    {% for paragraph in section.paragraphs %}
+    {% if !paragraph.is_empty() %}<p>{{ paragraph }}</p>{% endif %}
+    {% endfor %}
+    {% if !section.bullets.is_empty() %}
+    <ul class="bullet-list">
+      {% for bullet in section.bullets %}<li>{{ bullet }}</li>{% endfor %}
+    </ul>
+    {% endif %}
+    {% if !section.hypotheses.is_empty() %}
+    <ul class="bullet-list">
+      {% for line in section.hypotheses %}<li>{{ line }}</li>{% endfor %}
+    </ul>
+    {% endif %}
+    {% if !section.table.is_empty() %}
+    <table>
+      <thead><tr><th>Horodatage</th><th>Événement</th><th>Source</th><th>Nature</th></tr></thead>
+      <tbody>
+        {% for row in section.table %}
+        <tr><td class="mono">{{ row.0 }}</td><td>{{ row.1 }}</td><td>{{ row.2 }}</td><td>{{ row.3 }}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% endif %}
+    {% for query in section.queries %}
+    <div class="report-query">
+      <h3>Requête {{ query.index }} : {{ query.question }}</h3>
+      <p class="muted">{{ query.status }} · index : <span class="mono">{{ query.target_index }}</span> · période : {{ query.time_range }}{% if let Some(count) = query.row_count %} · {{ count }} ligne(s){% endif %}{% if let Some(imported) = query.imported_at %} · importée {{ imported }}{% endif %}</p>
+      <pre class="kql mono">{{ query.kql }}</pre>
+      {% if let Some(summary) = query.result_summary %}<p><strong>Interprétation du résultat</strong> — {{ summary }}</p>{% endif %}
+    </div>
+    {% endfor %}
+  </div>
+  {% endfor %}
+
+  <p class="report-foot muted">Généré par SOCIA le {{ generated_at }} · modèle {{ model_label }} · version du prompt soc-v1 · aucune commande n'a été exécutée par SOCIA.</p>
+</div>
+{% endblock %}

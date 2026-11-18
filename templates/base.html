@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}SOCIA{% endblock %}</title>
+  <link rel="stylesheet" href="/static/app.css">
+  {% block head %}{% endblock %}
+</head>
+<body>
+<header class="topbar">
+  <a class="brand" href="/">SOCIA<span class="brand-sub">assistance d'investigation SOC</span></a>
+  <nav class="topnav">
+    <a href="/cases/new" class="btn btn-primary">Nouvelle investigation</a>
+  </nav>
+</header>
+<main class="page">
+{% block content %}{% endblock %}
+</main>
+<footer class="footer">
+  <p>SOCIA ne se connecte ni à Kibana ni à Elasticsearch, n'exécute aucune requête et n'envoie aucune donnée hors de cette machine. Les recherches sont exécutées par l'analyste dans son SIEM.</p>
+  <p class="footer-meta">Modèle local : {{ llama_label }} · toutes les dates sont en UTC.</p>
+</footer>
+<ui-toast-region>
+  <template>
+    <ui-toast>
+      <div class="toast-stack">
+        <ui-toast-title></ui-toast-title>
+        <ui-toast-description></ui-toast-description>
+      </div>
+    </ui-toast>
+  </template>
+</ui-toast-region>
+<script type="module" src="/static/assets/ui.js"></script>
+</body>
+</html>

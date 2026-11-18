@@ -80,6 +80,15 @@ pub async fn analyze(State(state): State<AppState>, Path(id): Path<String>) -> R
     if investigation.status == "archived" {
         return error_page(StatusCode::CONFLICT, "Une investigation archivée est en lecture seule.", &format!("/cases/{id}"));
     }
+    // Pre-flight: refuse immediately with the exact reason instead of recording
+    // a doomed failed run. Loading (503) or a wrong port both stop here.
+    if let Err(reason) = state.llama.health().await {
+        return (
+            StatusCode::CONFLICT,
+            Json(serde_json::json!({ "ok": false, "error": reason })),
+        )
+            .into_response();
+    }
     let kind = if repo::load_current_analysis(&state.db.lock(), &id).is_some() {
         "reanalysis"
     } else {

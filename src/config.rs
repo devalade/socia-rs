@@ -27,7 +27,7 @@ fn env_or(key: &str, fallback: &str) -> String {
 impl Config {
     pub fn from_env() -> Result<Config, String> {
         let bind = env_or("SOCIARS_BIND", "127.0.0.1:8787");
-        let llama_raw = env_or("SOCIARS_LLAMA_URL", "http://127.0.0.1:8080");
+        let llama_raw = env_or("SOCIARS_LLAMA_URL", "http://127.0.0.1:8181");
         let llama_url = validate_local_url(&llama_raw)?;
         let db_path = PathBuf::from(env_or("SOCIARS_DB", "socia.db"));
         let timeout_secs: u64 = env_or("SOCIARS_ANALYSIS_TIMEOUT_SECS", "300")

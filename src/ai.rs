@@ -35,18 +35,22 @@ impl LlamaClient {
         self.base.join(path).unwrap_or_else(|_| self.base.as_ref().clone())
     }
 
-    /// 200 means ready, 503 means the model is still loading.
+    /// 200 means ready, 503 means the model is still loading. Anything else is
+    /// very likely not a llama-server on that port at all.
     pub async fn health(&self) -> Result<(), String> {
+        let url = self.url("health");
         let response = self
             .http
-            .get(self.url("health"))
+            .get(url.clone())
             .send()
             .await
-            .map_err(|error| format!("llama-server injoignable : {error}"))?;
+            .map_err(|error| format!("llama-server injoignable sur {url} : {error}"))?;
         match response.status().as_u16() {
             200 => Ok(()),
-            503 => Err("llama-server charge encore le modèle.".to_string()),
-            code => Err(format!("llama-server a répondu avec le code {code}.")),
+            503 => Err("llama-server charge encore le modèle, réessayez dans un instant.".to_string()),
+            code => Err(format!(
+                "llama-server a répondu {code} sur {url} : ce port ne semble pas être un llama-server."
+            )),
         }
     }
 
@@ -58,6 +62,7 @@ impl LlamaClient {
         schema: Value,
         max_tokens: u32,
     ) -> Result<ChatOutput, String> {
+        let url = self.url("v1/chat/completions");
         let body = json!({
             "model": model,
             "messages": [
@@ -71,25 +76,26 @@ impl LlamaClient {
         });
         let response = self
             .http
-            .post(self.url("v1/chat/completions"))
+            .post(url.clone())
             .json(&body)
             .send()
             .await
-            .map_err(|error| format!("Appel à llama-server échoué : {error}"))?;
+            .map_err(|error| format!("Appel à llama-server échoué sur {url} : {error}"))?;
         let status = response.status();
-        let payload: Value = response
-            .json()
+        // Read as text first: a 404 or 502 from some other local service often
+        // has no JSON body, and the decode error alone says nothing useful.
+        let body_text = response
+            .text()
             .await
             .map_err(|error| format!("Réponse illisible de llama-server ({status}, {error})"))?;
         if !status.is_success() {
-            let message = payload["error"]["message"]
-                .as_str()
-                .unwrap_or("erreur inconnue")
-                .chars()
-                .take(300)
-                .collect::<String>();
-            return Err(format!("llama-server a répondu {status} : {message}"));
+            let detail: String = body_text.chars().take(200).collect();
+            return Err(format!(
+                "llama-server a répondu {status} sur {url}. {detail}"
+            ));
         }
+        let payload: Value = serde_json::from_str(&body_text)
+            .map_err(|error| format!("La réponse de llama-server n'est pas un JSON valide ({error})"))?;
         let content = payload["choices"][0]["message"]["content"]
             .as_str()
             .ok_or_else(|| "llama-server n'a renvoyé aucun contenu.".to_string())?

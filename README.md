@@ -31,8 +31,12 @@ Elasticsearch, aucun fournisseur IA distant, aucune exécution de KQL.
 1. Démarrer le moteur local (dans un autre terminal) :
 
    ```sh
-   llama-server -m /chemin/vers/modele.gguf -c 16384 --port 8080
+   llama-server -m /chemin/vers/modele.gguf -c 16384 --port 8181
    ```
+
+   > Port : sur cette machine, **8080 est déjà pris par Glance** ; le défaut de
+   > SOCIA est `8181`. Tout autre port libre convient via
+   > `SOCIARS_LLAMA_URL=http://127.0.0.1:<port>`.
 
 2. Démarrer SOCIA :
 
@@ -49,7 +53,7 @@ mono-analyste local). `GET /health` répond `{"ok":true,"llama":"reachable",...}
 | Variable                        | Défaut                    | Rôle |
 | ------------------------------- | ------------------------- | ---- |
 | `SOCIARS_BIND`                  | `127.0.0.1:8787`          | Adresse d'écoute locale |
-| `SOCIARS_LLAMA_URL`             | `http://127.0.0.1:8080`   | llama-server ; **doit** être localhost, tout le reste est refusé au démarrage |
+| `SOCIARS_LLAMA_URL`             | `http://127.0.0.1:8181`   | llama-server ; **doit** être localhost, tout le reste est refusé au démarrage |
 | `SOCIARS_DB`                    | `socia.db`                | Fichier SQLite |
 | `SOCIARS_ANALYSIS_TIMEOUT_SECS` | `300`                     | Délai maximal d'une analyse |
 | `SOCIARS_MODEL_LABEL`           | `llama.cpp (local)`       | Étiquette affichée dans l'UI et les rapports |

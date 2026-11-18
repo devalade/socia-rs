@@ -88,20 +88,48 @@ analyzeForm?.addEventListener("submit", async (event) => {
   analyzeForm.dataset.running = "1";
   const button = analyzeForm.querySelector("button");
   if (button) button.disabled = true;
-  if (analyzeBanner) analyzeBanner.hidden = false;
   try {
     const response = await fetch(analyzeForm.action, { method: "POST" });
     if (response.ok) {
+      if (analyzeBanner) {
+        analyzeBanner.hidden = false;
+        analyzeBanner.innerHTML =
+          "<strong>Analyse lancée.</strong> Le modèle local travaille ; la page se rafraîchira à la fin.";
+      }
       const outcome = await pollAnalysisStatus(id);
       toast(
         outcome === "completed" ? "Analyse terminée" : "Analyse échouée",
         outcome === "completed"
           ? { description: "La synthèse a été mise à jour." }
-          : { description: "Consultez le journal de la investigation." },
+          : { description: "Consultez le journal de l'investigation." },
       );
+      location.reload();
+      return;
+    }
+    // Refused before launch (llama-server down, wrong port, still loading):
+    // show the reason in place, keep the page and the button usable.
+    let reason = "Analyse refusée.";
+    try {
+      const payload = (await response.json()) as { error?: string };
+      if (payload.error) reason = payload.error;
+    } catch {
+      // keep the generic reason
+    }
+    if (analyzeBanner) {
+      analyzeBanner.hidden = false;
+      analyzeBanner.classList.remove("banner-info");
+      analyzeBanner.classList.add("banner-danger");
+      analyzeBanner.textContent = reason;
+    }
+    toast("Analyse refusée", { description: reason });
+  } catch {
+    if (analyzeBanner) {
+      analyzeBanner.hidden = false;
+      analyzeBanner.textContent = "Erreur réseau locale pendant le lancement.";
     }
   } finally {
-    location.reload();
+    analyzeForm.dataset.running = "";
+    if (button) button.disabled = false;
   }
 });
 

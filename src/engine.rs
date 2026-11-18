@@ -104,8 +104,42 @@ pub async fn run_analysis(
     }
     match outcome {
         Ok(chat) => match analysis::parse_analysis(&chat.content) {
-            Ok(parsed) => {
-                persist_success(&conn, &investigation_id, &run_id, &kind, &chat.content, parsed, &model_label, started);
+            Ok(mut parsed) => {
+                // Small local models sometimes leave the KQL axes empty even
+                // when every other section is filled. One narrow follow-up
+                // task, then merge: the analyst always gets their queries.
+                let axes_completion = if parsed.investigation_axes.is_empty() {
+                    let axes_prompt = prompt::build_axes_prompt(&input);
+                    let second = llama
+                        .chat_json(
+                            &model_label,
+                            &system,
+                            &axes_prompt,
+                            analysis::axes_json_schema(),
+                            12_288,
+                        )
+                        .await;
+                    match second {
+                        Ok(chat) => match analysis::parse_axes(&chat.content) {
+                            Ok(axes) if !axes.is_empty() => {
+                                parsed.investigation_axes = axes;
+                                true
+                            }
+                            Ok(_) => false,
+                            Err(reason) => {
+                                tracing::warn!(%reason, "axes completion pass produced nothing usable");
+                                false
+                            }
+                        },
+                        Err(reason) => {
+                            tracing::warn!(%reason, "axes completion pass failed");
+                            false
+                        }
+                    }
+                } else {
+                    false
+                };
+                persist_success(&conn, &investigation_id, &run_id, &kind, &chat.content, parsed, &model_label, started, axes_completion);
             }
             Err(error) => {
                 persist_failure(&conn, &investigation_id, &run_id, &chat.content, &error, &kind);
@@ -127,6 +161,7 @@ fn persist_success(
     parsed: Analysis,
     model_label: &str,
     started: Instant,
+    axes_completion: bool,
 ) {
     let content_json = serde_json::to_string(&parsed).unwrap_or_else(|_| "{}".to_string());
     let duration_ms = started.elapsed().as_millis() as i64;
@@ -177,6 +212,7 @@ fn persist_success(
             "hypotheses": parsed.hypotheses.len(),
             "timelineEvents": parsed.timeline.len(),
             "queriesInserted": inserted,
+            "axesCompletionPass": axes_completion,
         }),
     );
     if let Some(detail) = failure {

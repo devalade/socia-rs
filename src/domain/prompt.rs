@@ -90,18 +90,85 @@ RÈGLES ABSOLUES, SANS EXCEPTION
 SCHÉMA DE SORTIE
 {
   "summary": "Synthèse opérationnelle en 2 à 5 phrases.",
-  "ruleExplanation": "Ce que la règle détecte et pourquoi elle a déclenché, sans inventer sa logique interne si elle n'est pas fournie.",
-  "triggeringEvent": "Reconstruction de l'événement déclencheur à partir des seuls champs présents.",
-  "contextReconstruction": "Contexte, entités, chronologie et limites de ce que l'on peut conclure.",
+  "investigationAxes": [{ "question": "Question sans réponse", "why": "Pourquoi cette question compte", "priority": "high|medium|low", "kql": "Requête KQL en lecture seule", "targetIndex": "logs-*", "timeRange": "Dernières 24 heures", "expectedSignal": "Ce qu'un résultat confirmerait ou infirmerait" }],
   "timeline": [{ "timestamp": "valeur fournie ou chaîne vide", "event": "fait daté", "source": "champ d'origine", "certainty": "fact|deduction|hypothesis" }],
   "facts": ["Fait observable et sa source."],
   "deductions": ["Déduction et raisonnement."],
   "hypotheses": [{ "statement": "Hypothèse", "status": "open|supported|refuted|inconclusive", "confidence": 0, "rationale": "Pourquoi", "evidence": "Preuves ou absence de preuves" }],
   "missingInformation": ["Information manquante et pourquoi elle compte."],
-  "investigationAxes": [{ "question": "Question sans réponse", "why": "Pourquoi cette question compte", "priority": "high|medium|low", "kql": "Requête KQL en lecture seule", "targetIndex": "logs-*", "timeRange": "Dernières 24 heures", "expectedSignal": "Ce qu'un résultat confirmerait ou infirmerait" }],
   "provisionalAssessment": { "verdict": "false_positive|legitimate|confirmed_incident|watch|undetermined", "confidence": 0, "rationale": "Justification provisoire, jamais présentée comme une conclusion définitive." }
 }"#
         .to_string()
+}
+
+/// Focused second pass: the model completed the analysis but produced no KQL
+/// axes. One narrow task, so even a small local model complies: propose all the
+/// read-only KQL queries for this rule in one answer.
+pub fn build_axes_prompt(input: &PromptInput) -> String {
+    let tag = format!("data-{}", crate::ids::nonce());
+    let facts_of_alert = input
+        .alert_summary
+        .key_fields
+        .iter()
+        .map(|field| format!("- {}: {}", field.label, field.value))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let missing = if input.alert_summary.missing.is_empty() {
+        "aucun champ critique identifié".to_string()
+    } else {
+        input.alert_summary.missing.join(", ")
+    };
+    let hypotheses = input
+        .analysis
+        .as_ref()
+        .map(|analysis| {
+            analysis
+                .hypotheses
+                .iter()
+                .map(|h| format!("- {}", h.statement))
+                .collect::<Vec<_>>()
+                .join("\n")
+        })
+        .unwrap_or_else(|| "Aucune hypothèse.".to_string());
+    let executed = input
+        .queries
+        .iter()
+        .filter(|q| q.status == "executed")
+        .map(|q| format!("- {}", q.kql))
+        .collect::<Vec<_>>()
+        .join("\n");
+
+    format!(
+        r#"COMPLÉTION : REQUÊTES KQL D'INVESTIGATION
+
+TITRE DE L'INVESTIGATION : {title}
+SÉVÉRITÉ DÉCLARÉE : {severity}
+
+{alert_block}
+
+{facts_block}
+
+CHAMPS ABSENTS DE L'ALERTE : {missing}
+
+HYPOTHÈSES OUVERTES (issues de l'analyse) :
+{hypotheses}
+
+REQUÊTES DÉJÀ EXÉCUTÉES (ne les répète pas) :
+{executed}
+
+CONSIGNE DE TRAVAIL
+- Propose entre 8 et 24 requêtes KQL en lecture seule, en syntaxe Kibana Query Language, sans pipeline '|', sans 'search in', sans sourcetype= ni index=, sans SQL.
+- Couvre chaque angle distinct : hôte, processus et lignée, réseau et DNS, persistance, identité, latéralisation, messagerie, fichiers, et tout axe pertinent pour cette règle.
+- Chaque requête : une question précise, pourquoi elle compte, une priorité, l'index cible, la plage temporelle et le signal attendu.
+- La sortie est UN SEUL objet JSON : {{"investigationAxes": [ ... ]}}, en français, sans texte autour."#,
+        title = input.title,
+        severity = input.severity,
+        alert_block = untrusted("alerte Elastic brute", &input.alert_raw, &tag, 12_000),
+        facts_block = untrusted("champs extraits de l'alerte", &facts_of_alert, &tag, 6_000),
+        missing = missing,
+        hypotheses = hypotheses,
+        executed = if executed.is_empty() { "Aucune.".to_string() } else { executed },
+    )
 }
 
 pub fn build_user_prompt(input: &PromptInput) -> String {

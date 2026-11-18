@@ -410,9 +410,97 @@ pub fn analysis_json_schema() -> Value {
     })
 }
 
+/// Focused schema for the KQL completion pass: one array, nothing else.
+pub fn axes_json_schema() -> Value {
+    json!({
+        "type": "object",
+        "required": ["investigationAxes"],
+        "properties": {
+            "investigationAxes": {
+                "type": "array",
+                "minItems": 8,
+                "maxItems": MAX_AXES,
+                "items": {
+                    "type": "object",
+                    "required": ["question", "why", "priority", "kql", "targetIndex", "timeRange", "expectedSignal"],
+                    "properties": {
+                        "question": { "type": "string", "minLength": 1, "maxLength": 1000 },
+                        "why": { "type": "string", "maxLength": 3000 },
+                        "priority": { "type": "string", "enum": ["high", "medium", "low"] },
+                        "kql": { "type": "string", "minLength": 1, "maxLength": 5000 },
+                        "targetIndex": { "type": "string", "maxLength": 300 },
+                        "timeRange": { "type": "string", "maxLength": 200 },
+                        "expectedSignal": { "type": "string", "maxLength": 2000 }
+                    }
+                }
+            }
+        }
+    })
+}
+
+/// Parse the completion pass response: normalized, filtered, deduplicated axes.
+pub fn parse_axes(raw: &str) -> Result<Vec<InvestigationQuery>, String> {
+    let json_text = extract_json_object(raw);
+    let value: Value = serde_json::from_str(json_text)
+        .map_err(|error| format!("La passe KQL n'est pas un JSON valide ({error})."))?;
+    let axes: Option<Vec<InvestigationQuery>> = serde_json::from_value(value["investigationAxes"].clone())
+        .map_err(|error| format!("La passe KQL ne respecte pas le schéma attendu ({error})."))?;
+    let mut seen_kql = std::collections::HashSet::new();
+    let mut seen_questions = std::collections::HashSet::new();
+    Ok(axes
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|query| !query.kql.trim().is_empty() && !query.question.trim().is_empty())
+        .filter(|query| kql::is_likely_kql(&query.kql))
+        .filter(|query| seen_kql.insert(query.kql.trim().to_lowercase()))
+        .filter(|query| seen_questions.insert(query.question.trim().to_lowercase()))
+        .take(MAX_AXES)
+        .map(|mut query| {
+            query.question = clean_text(&query.question, 1_000);
+            query.why = clean_text(&query.why, 3_000);
+            query.priority = valid_or(&query.priority, &labels::PRIORITIES, "medium");
+            query.kql = kql::sanitize_kql(&query.kql);
+            query.target_index = if query.target_index.trim().is_empty() {
+                default_target_index()
+            } else {
+                clean_text(&query.target_index, 300)
+            };
+            query.time_range = if query.time_range.trim().is_empty() {
+                default_time_range()
+            } else {
+                clean_text(&query.time_range, 200)
+            };
+            query.expected_signal = clean_text(&query.expected_signal, 2_000);
+            query
+        })
+        .collect())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn parses_axes_completion_pass() {
+        let raw = r#"{"investigationAxes":[
+            {"question":"Processus enfants ?","why":"Lignée","priority":"high","kql":"process.parent.name:\"powershell.exe\"","targetIndex":"logs-*","timeRange":"Dernières 24 heures","expectedSignal":"Stager"},
+            {"question":"Processus enfants ?","why":"Doublon","priority":"high","kql":"process.parent.name:\"powershell.exe\"","targetIndex":"logs-*","timeRange":"24h","expectedSignal":"dup"},
+            {"question":"Rejet SPL","why":"x","priority":"low","kql":"search in (idx) | stats count","targetIndex":"logs-*","timeRange":"24h","expectedSignal":"x"},
+            {"question":"Réseau ?","why":"C2","priority":"high","kql":"host.name:\"wkstn-042\" and event.category:network","targetIndex":"logs-*","timeRange":"24h","expectedSignal":"Connexions sortantes"}
+        ]}"#;
+        let axes = parse_axes(raw).expect("parses");
+        assert_eq!(axes.len(), 2);
+        assert!(axes.iter().all(|q| kql::is_likely_kql(&q.kql)));
+        assert!(axes[0].kql.contains("powershell.exe"));
+    }
+
+    #[test]
+    fn rejects_axes_garbage() {
+        assert!(parse_axes("not json").is_err());
+        assert!(parse_axes(r#"{"investigationAxes": "oops"}"#).is_err());
+        let empty = parse_axes(r#"{"investigationAxes": []}"#).unwrap();
+        assert!(empty.is_empty());
+    }
 
     #[test]
     fn parses_a_full_response() {

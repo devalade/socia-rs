@@ -90,7 +90,10 @@ pub fn router(state: AppState) -> Router {
         .route("/static/app.css", get(app_css))
         .route("/static/assets/ui.js", get(ui_js))
         .route("/favicon.ico", get(favicon))
-        .layer(axum::extract::DefaultBodyLimit::max(2 * 1024 * 1024))
+        // The semantic caps (1.5 MB alert, 900 KB result) are enforced in the
+        // handlers; the transport limit just needs headroom for urlencoding,
+        // which can inflate a JSON body by ~30%.
+        .layer(axum::extract::DefaultBodyLimit::max(4 * 1024 * 1024))
         .with_state(state)
 }
 

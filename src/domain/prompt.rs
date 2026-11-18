@@ -225,6 +225,7 @@ REQUÊTES ENCORE NON EXÉCUTÉES :
 {proposed}
 
 CONSIGNE DE TRAVAIL
+- Langue de sortie : FRANÇAIS professionnel, sans exception.
 - {work_instruction}
 - Dans "investigationAxes", donne en une seule réponse toutes les requêtes KQL nécessaires pour investiguer cette règle. Couvre chaque angle distinct (hôte, processus, réseau, DNS, persistance, identité, latéralisation, messagerie, fichiers) au lieu de proposer une requête par cycle. Vise 8 à 24 requêtes selon la complexité, sans doublon. Ne répète pas une requête déjà exécutée sauf si tu expliques précisément ce qui change.
 - Chaque affirmation de "facts" doit pouvoir être reliée à l'alerte ou à un résultat importé. Les résultats vides doivent être mentionnés comme non concluants, jamais comme absence de preuve.

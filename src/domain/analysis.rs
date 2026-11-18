@@ -321,11 +321,17 @@ pub fn parse_analysis(raw: &str) -> Result<Analysis, String> {
 }
 
 /// The JSON Schema sent to llama-server as `response_format` so generation is
-/// constrained to the analysis contract at decode time.
+/// constrained to the analysis contract at decode time. Every main field is
+/// required: a grammar that allows omitting them lets a small model emit a bare
+/// summary and close the object, so the arrays must at least be opened.
 pub fn analysis_json_schema() -> Value {
     json!({
         "type": "object",
-        "required": ["summary"],
+        "required": [
+            "summary", "ruleExplanation", "triggeringEvent", "contextReconstruction",
+            "timeline", "facts", "deductions", "hypotheses", "missingInformation",
+            "investigationAxes", "provisionalAssessment"
+        ],
         "properties": {
             "summary": { "type": "string", "minLength": 1, "maxLength": MAX_LONG_TEXT },
             "ruleExplanation": { "type": "string" },
@@ -336,7 +342,7 @@ pub fn analysis_json_schema() -> Value {
                 "maxItems": MAX_TIMELINE,
                 "items": {
                     "type": "object",
-                    "required": ["event"],
+                    "required": ["timestamp", "event", "source", "certainty"],
                     "properties": {
                         "timestamp": { "type": "string", "maxLength": 120 },
                         "event": { "type": "string", "minLength": 1, "maxLength": 2000 },
@@ -352,7 +358,7 @@ pub fn analysis_json_schema() -> Value {
                 "maxItems": MAX_HYPOTHESES_RAW,
                 "items": {
                     "type": "object",
-                    "required": ["statement"],
+                    "required": ["statement", "status", "confidence", "rationale", "evidence"],
                     "properties": {
                         "statement": { "type": "string", "minLength": 1, "maxLength": 2000 },
                         "status": { "type": "string", "enum": ["open", "supported", "refuted", "inconclusive"] },
@@ -368,7 +374,7 @@ pub fn analysis_json_schema() -> Value {
                 "maxItems": MAX_AXES,
                 "items": {
                     "type": "object",
-                    "required": ["question", "kql"],
+                    "required": ["question", "why", "priority", "kql", "targetIndex", "timeRange", "expectedSignal"],
                     "properties": {
                         "question": { "type": "string", "minLength": 1, "maxLength": 1000 },
                         "why": { "type": "string", "maxLength": 3000 },
@@ -382,6 +388,7 @@ pub fn analysis_json_schema() -> Value {
             },
             "provisionalAssessment": {
                 "type": "object",
+                "required": ["verdict", "confidence", "rationale"],
                 "properties": {
                     "verdict": { "type": "string", "enum": ["false_positive", "legitimate", "confirmed_incident", "watch", "undetermined"] },
                     "confidence": { "type": "integer", "minimum": 0, "maximum": 100 },
@@ -461,5 +468,18 @@ mod tests {
             .as_array()
             .unwrap()
             .contains(&json!("kql")));
+        // Every main field is required: a grammar that lets the model omit them
+        // produces a bare summary and closes the object.
+        let required = schema["required"].as_array().unwrap();
+        for field in [
+            "summary", "timeline", "facts", "deductions", "hypotheses",
+            "missingInformation", "investigationAxes", "provisionalAssessment",
+        ] {
+            assert!(required.contains(&json!(field)), "missing required field {field}");
+        }
+        assert!(schema["properties"]["provisionalAssessment"]["required"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("verdict")));
     }
 }
